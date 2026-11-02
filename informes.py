@@ -131,11 +131,11 @@ def datos_generales(texto: str) -> dict:
     """Localidad, fechas del relevamiento y referencia del informe (lo que se pueda leer)."""
     plano = re.sub(r"\s+", " ", texto)
     out = {"localidad": "", "fecha_desde": "", "fecha_hasta": "", "informe": "", "expediente": "", "fecha_firma": ""}
-    m = re.search(r"localidad de ([A-ZÁÉÍÓÚÑ][^,.;:]*?)(?= con motivo| con el|,|\.|;| en el marco|$)", plano)
+    m = re.search(r"localidad de ((?:Gral\.\s*)?[A-ZÁÉÍÓÚÑ][^,.;:]*?)(?= con motivo| con el|,|\.|;| en el marco|$)", plano)
     if not m:
         m = re.search(r"Municipio de ([A-ZÁÉÍÓÚÑ][^,.;:]*?)(?=,|\.|;| con | para |$)", plano)
     if m:
-        out["localidad"] = m.group(1).strip()
+        out["localidad"] = re.sub(r"\bGral\.?\s*", "General ", m.group(1).strip())
     if not out["localidad"]:                     # encabezado del anexo: «... Relevamiento Media y Baja Tensión Gral. Pizarro y Luis Burela - Salta.»
         m = re.search(r"Relevamiento\s+(?:de\s+)?(?:Media y Baja|Media|Baja)\s+Tensi[oó]n\s+(.+?)\s*-\s*Salta", plano, re.I)
         if m:
@@ -145,13 +145,16 @@ def datos_generales(texto: str) -> dict:
         out["localidad"] = _nombre_de_distribuidor(m.group(1)) or out["localidad"]
     m = re.search(r"Expte\.?\s*(?:N[°º]\s*)?\d{1,4}\s*-\s*(\d{3,7})\s*/\s*\d{4}", plano, re.I)
     out["expediente"] = m.group(1) if m else ""
+    if not out["expediente"]:
+        m = re.search(r"Expte\.?\s*(?:N[°º]\s*)?(\d{4,7})\s*/\s*\d{2,4}", plano, re.I)
+        out["expediente"] = m.group(1) if m else ""
     m = re.search(r"firmado electr[oó]nicamente.*?\bel\s+(\d{1,2})/(\d{1,2})/(\d{4})", plano, re.I)
     out["fecha_firma"] = f"{int(m.group(3)):04d}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else ""
     m = re.search(r"(?:IF|ITFS)\s*\d+\s*-\s*GEE\s*N[°º]?\s*\d+\s*-\s*\d{4}", plano)
     if m:
         out["informe"] = re.sub(r"\s+", " ", m.group(0))
     anio = None
-    m = re.search(r"Salta,?\s+\d{1,2}\s+de\s+\w+\s+de\s+(\d{4})", plano)
+    m = re.search(r"Salta,?\s+\d{1,2}\s+de\s+\w+\s+del?\s+(\d{4})", plano)
     if m:
         anio = int(m.group(1))
     meses = "|".join(MESES)
