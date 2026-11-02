@@ -26,6 +26,7 @@ def texto_pdf(contenido: bytes) -> str:
 def _normalizar_tipo(d: str) -> str:
     """Pequeñas correcciones de ortografía frecuentes en los informes."""
     d = re.sub(r"\s+", " ", d).strip()
+    d = re.sub(r"^(?:Descripci[oó]n|Description)\s+t[eé]cnica\s*[:.\-]?\s*", "", d, flags=re.I)
     d = re.sub(r"\bel CT\b", "del CT", d)
     d = d.replace("Ámbito", "ámbito")
     d = re.sub(r"\bPat\b", "PAT", d)
@@ -67,7 +68,16 @@ def _observaciones_numeradas(lineas: list[str]) -> list[dict]:
 
 def observaciones(texto: str) -> list[dict]:
     """[{'n': 1, 'tipo': 'Poda en LMT', 'enlace': 'https://maps.app.goo.gl/...'}, ...]"""
-    lineas = [l.strip() for l in texto.splitlines()]
+    lineas = []
+    for l in re.sub(r"(?<=\S)\s+(Ubicaci[oó]n\s*:)", r"\n\1", texto).splitlines():     # «... con alambre Ubicación: https...» en una sola línea
+        l = l.strip()
+        m = re.match(r"Ubicaci[oó]n\s*:?\s*(.*)$", l, re.I)          # «Ubicación: https://...» (o «Ubicación:» y el enlace abajo)
+        if m:
+            if not m.group(1):
+                continue
+            if m.group(1).lower().startswith("http"):
+                l = m.group(1)
+        lineas.append(l)
     if not any(re.match(r"Observaci[oó]n\s+\d+", l, re.I) for l in lineas):
         return _observaciones_numeradas(lineas)
     res = []
@@ -103,6 +113,20 @@ def _fecha(d: int, mes: str, anio: int) -> str:
     return f"{anio:04d}-{MESES[mes.lower()]:02d}-{d:02d}"
 
 
+def _nombre_de_distribuidor(codigo: str) -> str:
+    """«SA11» -> «San Agustín» (nombre del distribuidor en datos/distribuidores.csv sin el prefijo Distribuidor/Alimentador)."""
+    try:
+        import pandas as pd
+        from pathlib import Path
+        d = pd.read_csv(Path(__file__).parent / "datos" / "distribuidores.csv", encoding="utf-8-sig", dtype=str)
+        fila = d[d["id"].str.upper() == codigo.upper()]
+        if len(fila):
+            return re.sub(r"^(Distribuidor|Alimentador)\s+", "", str(fila.iloc[0]["nombre"])).strip()
+    except Exception:
+        pass
+    return ""
+
+
 def datos_generales(texto: str) -> dict:
     """Localidad, fechas del relevamiento y referencia del informe (lo que se pueda leer)."""
     plano = re.sub(r"\s+", " ", texto)
@@ -116,11 +140,14 @@ def datos_generales(texto: str) -> dict:
         m = re.search(r"Relevamiento\s+(?:de\s+)?(?:Media y Baja|Media|Baja)\s+Tensi[oó]n\s+(.+?)\s*-\s*Salta", plano, re.I)
         if m:
             out["localidad"] = re.sub(r"\bGral\.?\s", "General ", m.group(1).strip())
+    m = re.match(r"(?:Distribuidor|Alimentador)\s+([A-Z0-9]+)$", out["localidad"])
+    if m:                                         # el encabezado nombra un distribuidor por su código (ej. SA11): se usa su nombre (San Agustín)
+        out["localidad"] = _nombre_de_distribuidor(m.group(1)) or out["localidad"]
     m = re.search(r"Expte\.?\s*(?:N[°º]\s*)?\d{1,4}\s*-\s*(\d{3,7})\s*/\s*\d{4}", plano, re.I)
     out["expediente"] = m.group(1) if m else ""
     m = re.search(r"firmado electr[oó]nicamente.*?\bel\s+(\d{1,2})/(\d{1,2})/(\d{4})", plano, re.I)
     out["fecha_firma"] = f"{int(m.group(3)):04d}-{int(m.group(2)):02d}-{int(m.group(1)):02d}" if m else ""
-    m = re.search(r"IF\s*\d+\s*-\s*GEE\s*N[°º]?\s*\d+\s*-\s*\d{4}", plano)
+    m = re.search(r"(?:IF|ITFS)\s*\d+\s*-\s*GEE\s*N[°º]?\s*\d+\s*-\s*\d{4}", plano)
     if m:
         out["informe"] = re.sub(r"\s+", " ", m.group(0))
     anio = None
