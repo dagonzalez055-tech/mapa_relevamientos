@@ -906,10 +906,11 @@ if PUEDE_EDITAR:
         if st.session_state.pop("reiniciar_carga", False):
             for k in [k for k in st.session_state if k.startswith("c_")]:
                 del st.session_state[k]
+            st.session_state["carga_n"] = st.session_state.get("carga_n", 0) + 1      # otro selector de archivo: el anterior no se puede vaciar
 
         modo = st.radio("Cómo querés definir la línea relevada", list(MODOS), format_func=MODOS.get, key="c_modo")
         pdf = st.file_uploader("Informe de relevamiento en PDF" + (" (obligatorio en este modo)" if modo == "informe" else " (opcional)"),
-                               type="pdf", key="c_pdf",
+                               type="pdf", key=f"c_pdf_{st.session_state.get('carga_n', 0)}",
                                help="Se guarda para poder descargarlo haciendo clic sobre la línea del expediente.")
         leido = None
         if pdf is not None:
