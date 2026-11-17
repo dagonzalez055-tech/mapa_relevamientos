@@ -931,9 +931,10 @@ if PUEDE_EDITAR:
                     for campo, clave in (("fecha_desde", "c_desde"), ("fecha_hasta", "c_hasta")):
                         if leido[campo]:
                             st.session_state[clave] = date.fromisoformat(leido[campo])
-                    o = pd.DataFrame(leido["observaciones"], columns=["n", "tipo", "enlace"])
-                    for col, val in (("expediente", ""), ("estado", "Pendiente"), ("fecha_resolucion", ""), ("comentario", ""),
-                                     ("lat", np.nan), ("lon", np.nan)):
+                    o = pd.DataFrame(leido["observaciones"], columns=["n", "tipo", "enlace", "lat", "lon"])   # lat/lon: solo si el informe las trae escritas
+                    o["lat"] = pd.to_numeric(o["lat"], errors="coerce")
+                    o["lon"] = pd.to_numeric(o["lon"], errors="coerce")
+                    for col, val in (("expediente", ""), ("estado", "Pendiente"), ("fecha_resolucion", ""), ("comentario", "")):
                         o[col] = val
                     st.session_state["c_obs"] = o[lg.COL_OBS]
             leido = st.session_state.get("c_leido")

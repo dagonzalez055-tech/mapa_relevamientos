@@ -67,6 +67,30 @@ def _observaciones_numeradas(lineas: list[str]) -> list[dict]:
     return res
 
 
+def _grado(txt: str):
+    """«-23°18'33.4», «-23,311870» o «-23.312627» -> grados decimales (None si no se entiende)."""
+    t = txt.strip().replace("−", "-").replace("–", "-")
+    m = re.match(r"([-+]?)\s*(\d{1,3})\s*[°º]\s*(\d{1,2})\s*['′’]\s*(\d{1,2}(?:[.,]\d+)?)", t)
+    if m:
+        v = int(m.group(2)) + int(m.group(3)) / 60 + float(m.group(4).replace(",", ".")) / 3600
+        return -v if m.group(1) == "-" else v
+    m = re.match(r"([-+]?)\s*(\d{1,3}[.,]\d+)", t)
+    if m:
+        v = float(m.group(2).replace(",", "."))
+        return -v if m.group(1) == "-" else v
+    return None
+
+
+def _par_coordenadas(tipo: str):
+    """Separa «descripción Latitud: ... Longitud: ...». Devuelve (descripción, lat, lon); lat/lon None si no son válidas (rango de Salta)."""
+    m = re.search(r"\bLatitud\s*:?\s*(.+?)\s*\bLongitud\s*:?\s*(.+)$", tipo, re.I)
+    if not m:
+        return tipo, None, None, False
+    lat, lon = _grado(m.group(1)), _grado(m.group(2))
+    ok = lat is not None and lon is not None and -27.5 <= lat <= -21.5 and -69 <= lon <= -62
+    return tipo[:m.start()].strip(), (round(lat, 6) if ok else None), (round(lon, 6) if ok else None), True
+
+
 def observaciones(texto: str) -> list[dict]:
     """[{'n': 1, 'tipo': 'Poda en LMT', 'enlace': 'https://maps.app.goo.gl/...'}, ...]"""
     lineas = []
@@ -107,7 +131,12 @@ def observaciones(texto: str) -> list[dict]:
             i = max(k, j + 1)
         else:
             i = max(j, i + 1)
-        res.append({"n": n, "tipo": _normalizar_tipo(tipo), "enlace": enlace})
+        tipo, lat, lon, con_coord = _par_coordenadas(tipo)
+        tipo = re.sub(r"^[\u2013\u2014\-:]+\s*", "", tipo)
+        o = {"n": n, "tipo": _normalizar_tipo(tipo), "enlace": enlace}
+        if con_coord:
+            o["lat"], o["lon"] = lat, lon
+        res.append(o)
     return res
 
 
@@ -133,7 +162,7 @@ def datos_generales(texto: str) -> dict:
     """Localidad, fechas del relevamiento y referencia del informe (lo que se pueda leer)."""
     plano = re.sub(r"\s+", " ", texto)
     out = {"localidad": "", "fecha_desde": "", "fecha_hasta": "", "informe": "", "expediente": "", "fecha_firma": ""}
-    m = re.search(r"localidad de ((?:Gral\.\s*)?[A-ZÁÉÍÓÚÑ][^,.;:]*?)(?= con motivo| con el|,|\.|;| en el marco|$)", plano)
+    m = re.search(r"localidad de ((?:Gral\.\s*)?[A-ZÁÉÍÓÚÑ][^,.;:]*?)(?= con motivo| con el|,|\.|;| en el marco| Me dirijo| Por la presente| Dichas|$)", plano)
     if not m:
         m = re.search(r"Municipio de ([A-ZÁÉÍÓÚÑ][^,.;:]*?)(?=,|\.|;| con | para |$)", plano)
     if m:
@@ -165,6 +194,10 @@ def datos_generales(texto: str) -> dict:
         a = int(m.group(4)) if m.group(4) else anio
         out["fecha_desde"] = _fecha(int(m.group(1)), m.group(3), a)
         out["fecha_hasta"] = _fecha(int(m.group(2) or m.group(1)), m.group(3), a)
+    if not out["fecha_desde"]:
+        m = re.search(r"realizad[oa]s?\s+(?:el\s+d[ií]a|el)\s+(\d{1,2})/(\d{1,2})/(\d{4})", plano, re.I)
+        if m:
+            out["fecha_desde"] = out["fecha_hasta"] = f"{int(m.group(3)):04d}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
     return out
 
 
@@ -180,7 +213,10 @@ def leer_informe(contenido: bytes) -> dict:
         numeros = [o["n"] for o in obs]
         if numeros != list(range(1, len(numeros) + 1)):
             avisos.append("La numeración de las observaciones no es correlativa; revisá la lista.")
-        sin_enlace = [o["n"] for o in obs if not o["enlace"]]
+        mal = [o["n"] for o in obs if "lat" in o and o["lat"] is None]
+        if mal:
+            avisos.append(f"Observaciones con latitud/longitud ilegibles o fuera de Salta: {', '.join(map(str, mal))}. Revisalas en el informe.")
+        sin_enlace = [o["n"] for o in obs if not o["enlace"] and o.get("lat") is None and "lat" not in o]
         if sin_enlace:
             avisos.append(f"Observaciones sin enlace de Google Maps: {', '.join(map(str, sin_enlace))}.")
     if not datos["fecha_desde"] and datos["fecha_firma"]:
