@@ -43,6 +43,9 @@ class _SinRedireccion(urllib.request.HTTPRedirectHandler):
 
 def resolver(url: str, intentos: int = 4, saltos: int = 4):
     """Sigue las redirecciones a mano y devuelve (lat, lon) o None."""
+    directo = extraer_coordenadas(url)           # enlaces del tipo maps?q=lat,lon ya traen la coordenada: no hace falta internet
+    if directo:
+        return directo
     opener = urllib.request.build_opener(_SinRedireccion)
     actual = url
     for _ in range(saltos):

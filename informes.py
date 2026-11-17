@@ -27,6 +27,7 @@ def _normalizar_tipo(d: str) -> str:
     """Pequeñas correcciones de ortografía frecuentes en los informes."""
     d = re.sub(r"\s+", " ", d).strip()
     d = re.sub(r"^(?:Descripci[oó]n|Description)\s+t[eé]cnica\s*[:.\-]?\s*", "", d, flags=re.I)
+    d = re.sub(r"^(?:Detalle|Descripci[oó]n)\s*[:.\-]\s*", "", d, flags=re.I)
     d = re.sub(r"\bel CT\b", "del CT", d)
     d = d.replace("Ámbito", "ámbito")
     d = re.sub(r"\bPat\b", "PAT", d)
@@ -77,6 +78,7 @@ def observaciones(texto: str) -> list[dict]:
                 continue
             if m.group(1).lower().startswith("http"):
                 l = m.group(1)
+        l = re.sub(r"^(Observaci[oó]n)\s+N\s*[°º.]?\s*(?=\d)", r"\1 ", l, flags=re.I)   # «Observacion N° 1» -> «Observacion 1»
         lineas.append(l)
     if not any(re.match(r"Observaci[oó]n\s+\d+", l, re.I) for l in lineas):
         return _observaciones_numeradas(lineas)
