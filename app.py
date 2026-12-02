@@ -861,15 +861,26 @@ def ubicar_observaciones(df: pd.DataFrame) -> tuple[pd.DataFrame, int, int]:
         barra.progress(k / len(pendientes), text=f"Ubicando observaciones... {k} de {len(pendientes)}")
         time.sleep(1.5)
     barra.empty()
-    # Control: un punto muy lejos del resto (Google a veces devuelve el centro de otra localidad, p. ej. «Colonia Santa Rosa»)
-    # se descarta para que no estire la zona; queda sin coordenadas y se avisa cuál es.
+    # Control: puntos sueltos muy lejos de todo el resto (Google a veces devuelve el centro de otra localidad, p. ej. «Colonia Santa Rosa»).
+    # Se agrupan los puntos que están a menos de 8 km unos de otros; solo se descartan los grupos chicos (hasta el 5 % de los puntos,
+    # mínimo 3) que quedan a más de 15 km del grupo principal. Una línea larga con muchos puntos en otra zona NO se descarta.
     ok = lg.coordenadas_validas(df)
-    if ok.sum() >= 4:
-        la, lo = df.loc[ok, "lat"].astype(float), df.loc[ok, "lon"].astype(float)
-        mla, mlo = la.median(), lo.median()
-        km = np.hypot((la - mla) * 111.0, (lo - mlo) * 111.0 * np.cos(np.radians(mla)))
-        lejos = km.index[km > 15]
-        if len(lejos):
+    if ok.sum() >= 6:
+        from scipy.cluster.hierarchy import fcluster, linkage
+        from scipy.spatial.distance import cdist
+        idx = df.index[ok]
+        la, lo = df.loc[idx, "lat"].astype(float).to_numpy(), df.loc[idx, "lon"].astype(float).to_numpy()
+        xy = np.c_[(lo - lo.mean()) * 111.0 * np.cos(np.radians(la.mean())), (la - la.mean()) * 111.0]
+        grupo = fcluster(linkage(xy, "single"), t=8.0, criterion="distance")
+        tam = np.bincount(grupo)
+        principal = tam.argmax()
+        lejos = []
+        for g in np.unique(grupo):
+            if g == principal or tam[g] > max(3, 0.05 * len(idx)):
+                continue
+            if cdist(xy[grupo == g], xy[grupo == principal]).min() > 15.0:
+                lejos += list(idx[grupo == g])
+        if lejos:
             df.loc[lejos, ["lat", "lon"]] = np.nan
             logradas -= len(lejos)
             st.session_state["c_lejanas"] = [int(df.at[i, "n"]) for i in lejos]
@@ -977,7 +988,7 @@ if PUEDE_EDITAR:
                     st.session_state["aviso"] = f"Ubiqué {logradas} de {intentadas} observaciones"
                     st.rerun()
                 if st.session_state.get("c_lejanas"):
-                    st.warning("Descarté por estar a más de 15 km del resto (Google las ubicó en otro lugar): observaciones "
+                    st.warning("Descarté por estar sueltas a más de 15 km del resto (Google las ubicó en otro lugar): observaciones "
                                + ", ".join(map(str, st.session_state["c_lejanas"])) + ". Quedan sin coordenadas y no "
                                "entran en la zona; abrí su enlace en Google Maps para ver dónde caen realmente.")
                 mostrar(st.dataframe, o[["n", "tipo", "lat", "lon", "enlace"]], hide_index=True, height=220)
